@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+.pytest_cache/
+uploads/
+*.log
+.DS_Store
+models/*.onnx
+.venv-fast/
+/ApiTestHub/
+/face-verify-api/

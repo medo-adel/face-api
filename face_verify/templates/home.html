@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Face Verify API — Home</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --card2:#16213a; --text:#f1f5f9; --muted:#94a3b8; --accent:#6366f1; --green:#22c55e; --red:#ef4444; --border:#334155; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:linear-gradient(160deg,#0f172a,#1e1b4b 55%,#0f172a); color:var(--text); min-height:100vh; }
+  .wrap { max-width:960px; margin:0 auto; padding:32px 20px 48px; }
+  header { text-align:center; margin-bottom:28px; }
+  .badge { display:inline-block; background:#22c55e22; color:#4ade80; border:1px solid #22c55e55; padding:4px 12px; border-radius:999px; font-size:13px; margin-bottom:12px; }
+  h1 { font-size:38px; letter-spacing:-1px; }
+  h1 span { color:#818cf8; }
+  p.sub { color:var(--muted); margin-top:8px; font-size:17px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:24px; }
+  @media (max-width:700px){ .grid{grid-template-columns:1fr;} h1{font-size:30px;} }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:20px; }
+  .card h2 { font-size:19px; margin-bottom:8px; }
+  .card p { color:var(--muted); font-size:14px; line-height:1.6; }
+  .card a.btn, button.btn { display:inline-block; margin-top:12px; background:var(--accent); color:#fff; border:none; padding:10px 18px; border-radius:10px; font-size:15px; font-weight:600; cursor:pointer; text-decoration:none; }
+  button.btn:disabled { opacity:.5; cursor:not-allowed; }
+  button.ghost { background:transparent; border:1px solid var(--border); color:var(--text); }
+  video, img.preview { width:100%; border-radius:12px; background:#000; margin-top:12px; display:block; }
+  .verdict { margin-top:14px; padding:14px; border-radius:12px; font-size:17px; font-weight:700; display:none; }
+  .verdict.live { display:block; background:#22c55e22; border:1px solid #22c55e66; color:#4ade80; }
+  .verdict.spoof { display:block; background:#ef444422; border:1px solid #ef444466; color:#fca5a5; }
+  .verdict.error { display:block; background:#f59e0b22; border:1px solid #f59e0b66; color:#fcd34d; }
+  .meter { height:10px; background:#0f172a; border-radius:999px; margin-top:10px; overflow:hidden; }
+  .meter > div { height:100%; background:linear-gradient(90deg,#6366f1,#22c55e); width:0%; transition:width .4s; }
+  pre { background:#0f172a; border:1px solid var(--border); border-radius:10px; padding:12px; margin-top:12px; font-size:12px; overflow:auto; max-height:220px; white-space:pre-wrap; }
+  table { width:100%; border-collapse:collapse; margin-top:10px; font-size:14px; }
+  td, th { text-align:left; padding:8px 6px; border-bottom:1px solid var(--border); }
+  td:first-child { font-family:ui-monospace,monospace; color:#a5b4fc; }
+  .muted { color:var(--muted); font-size:13px; }
+  input[type=file] { margin-top:12px; color:var(--muted); }
+  .status { display:flex; gap:8px; align-items:center; font-size:14px; margin-top:8px; }
+  .dot { width:10px; height:10px; border-radius:50%; background:#64748b; }
+  .dot.ok { background:var(--green); } .dot.bad { background:var(--red); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="badge">● API is running</div>
+    <h1>Face Verify <span>API</span></h1>
+    <p class="sub">Fast face verification (YuNet + SFace) with full Anti-Spoofing — Passive + Active.</p>
+    <div class="status" style="justify-content:center"><span class="dot" id="statusDot"></span><span id="statusText">Checking /health…</span></div>
+  </header>
+
+  <div class="grid">
+    <div class="card">
+      <h2>📷 Live Liveness Check</h2>
+      <p>Open your camera, take a photo, and this page calls <code>POST /api/v1/liveness</code> on this same server. It tells you if you are a <b>real person</b> or a <b>spoof</b>.</p>
+      <video id="video" autoplay playsinline muted style="display:none"></video>
+      <img id="preview" class="preview" style="display:none" alt="Captured photo">
+      <div style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap">
+        <button class="btn" id="startCam">Start camera</button>
+        <button class="btn" id="captureBtn" disabled>Take photo</button>
+        <button class="btn ghost" id="stopCam" disabled>Stop</button>
+      </div>
+      <input type="file" id="upload" accept="image/*">
+      <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap">
+        <button class="btn" id="checkBtn" disabled>Check liveness</button>
+        <button class="btn ghost" id="againBtn" style="display:none">Try again</button>
+      </div>
+      <div id="verdict" class="verdict"></div>
+      <div class="meter" id="meterWrap" style="display:none"><div id="meterFill"></div></div>
+      <pre id="rawJson" style="display:none"></pre>
+      <p class="muted" id="timing"></p>
+    </div>
+
+    <div class="card">
+      <h2>🧭 Explore the API</h2>
+      <p>Full interactive docs with Try it out:</p>
+      <a class="btn" href="/apidocs/">Open Swagger UI →</a>
+      <table>
+        <tr><th>Endpoint</th><th>What it does</th></tr>
+        <tr><td>GET /health</td><td>Health check</td></tr>
+        <tr><td>POST /api/v1/liveness</td><td>Passive anti-spoofing (1 image)</td></tr>
+        <tr><td>POST /api/v1/liveness/challenge</td><td>Random active challenge</td></tr>
+        <tr><td>POST /api/v1/liveness/verify-active</td><td>Verify challenge (2 frames)</td></tr>
+        <tr><td>POST /api/v1/verify</td><td>Compare 2 faces (fast)</td></tr>
+        <tr><td>POST /api/v1/verify-secure</td><td>Liveness + verify, spoof → 403</td></tr>
+        <tr><td>GET /api/v1/models</td><td>Current engine &amp; models</td></tr>
+      </table>
+      <p class="muted" style="margin-top:12px">Engine: <b>YuNet + SFace</b> (OpenCV) · Liveness: <b>MiniFASNetV2-SE</b> · Live threshold: <b>0.90</b> · Typical check: <b>~0.1s</b></p>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <h2>How it works</h2>
+    <p><b>1.</b> YuNet detects the face &nbsp;→&nbsp; <b>2.</b> MiniFASNetV2-SE scores two face crops (1.6× and 2.7×) &nbsp;→&nbsp; <b>3.</b> Average live-score ≥ 0.90 means a real person. Screen replay (moiré) and printed photos with a border/glare score near 0.00. For the strongest protection use <code>/verify-secure</code> with an active challenge — a printed photo cannot turn its head on demand.</p>
+  </div>
+</div>
+<script>
+const video = document.getElementById('video');
+const preview = document.getElementById('preview');
+const verdict = document.getElementById('verdict');
+const rawJson = document.getElementById('rawJson');
+const meterWrap = document.getElementById('meterWrap');
+const meterFill = document.getElementById('meterFill');
+const timing = document.getElementById('timing');
+const startCam = document.getElementById('startCam');
+const captureBtn = document.getElementById('captureBtn');
+const stopCam = document.getElementById('stopCam');
+const checkBtn = document.getElementById('checkBtn');
+const againBtn = document.getElementById('againBtn');
+const upload = document.getElementById('upload');
+let stream = null, photoBlob = null;
+
+async function checkHealth() {
+  try {
+    const r = await fetch('/health');
+    const j = await r.json();
+    document.getElementById('statusDot').className = 'dot ok';
+    document.getElementById('statusText').textContent = 'API online — engine: ' + (j.engine || '?') + ' · model: ' + (j.model || '?') + ' · detector: ' + (j.detector || '?');
+  } catch (e) {
+    document.getElementById('statusDot').className = 'dot bad';
+    document.getElementById('statusText').textContent = 'API offline — is python app.py running?';
+  }
+}
+checkHealth();
+
+startCam.onclick = async () => {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+    video.srcObject = stream; video.style.display = 'block'; preview.style.display = 'none';
+    captureBtn.disabled = false; stopCam.disabled = false; startCam.disabled = true;
+    showVerdict('', '');
+  } catch (e) {
+    showVerdict('error', 'Camera permission denied — allow the camera, or use the upload button below instead.');
+  }
+};
+stopCam.onclick = () => { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video.style.display = 'none'; captureBtn.disabled = true; stopCam.disabled = true; startCam.disabled = false; };
+captureBtn.onclick = () => {
+  const c = document.createElement('canvas'); c.width = video.videoWidth; c.height = video.videoHeight;
+  c.getContext('2d').drawImage(video, 0, 0);
+  c.toBlob(b => { photoBlob = b; preview.src = URL.createObjectURL(b); preview.style.display = 'block'; checkBtn.disabled = false; }, 'image/jpeg', 0.92);
+};
+upload.onchange = () => { if (upload.files[0]) { photoBlob = upload.files[0]; preview.src = URL.createObjectURL(photoBlob); preview.style.display = 'block'; checkBtn.disabled = false; } };
+function showVerdict(kind, text) { verdict.className = 'verdict' + (kind ? ' ' + kind : ''); verdict.textContent = text; }
+checkBtn.onclick = async () => {
+  if (!photoBlob) return;
+  checkBtn.disabled = true; checkBtn.textContent = 'Checking…';
+  showVerdict('', ''); rawJson.style.display = 'none'; meterWrap.style.display = 'none'; timing.textContent = '';
+  const fd = new FormData(); fd.append('image', photoBlob, 'photo.jpg');
+  const t0 = performance.now();
+  try {
+    const r = await fetch('/api/v1/liveness', { method: 'POST', body: fd });
+    const j = await r.json();
+    const ms = Math.round(performance.now() - t0);
+    if (!r.ok) { showVerdict('error', (r.status === 422 ? 'No face detected in the photo — try again with your face centered and well lit.' : 'Error ' + r.status + ': ' + (j.error || 'unknown'))); }
+    else {
+      const pct = Math.round(j.live_score * 100);
+      showVerdict(j.is_live ? 'live' : 'spoof', j.is_live ? '✅ REAL PERSON — live score ' + pct + '%' : '⛔ SPOOF DETECTED — live score ' + pct + '% (spoof ' + Math.round(j.spoof_score * 100) + '%)');
+      meterWrap.style.display = 'block'; meterFill.style.width = pct + '%';
+      rawJson.style.display = 'block'; rawJson.textContent = JSON.stringify(j, null, 2);
+      timing.textContent = 'Checked in ' + ms + ' ms · threshold ' + j.threshold + ' · model ' + j.model;
+    }
+  } catch (e) { showVerdict('error', 'Could not reach the API — is python app.py running on this server?'); }
+  checkBtn.disabled = false; checkBtn.textContent = 'Check liveness'; againBtn.style.display = 'inline-block';
+};
+againBtn.onclick = () => { photoBlob = null; preview.style.display = 'none'; checkBtn.disabled = true; againBtn.style.display = 'none'; showVerdict('', ''); rawJson.style.display = 'none'; meterWrap.style.display = 'none'; timing.textContent = ''; upload.value = ''; };
+</script>
+</body>
+</html>

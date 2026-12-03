@@ -1,0 +1,11 @@
+# Face Verify API — LEGACY engine: DeepFace + ArcFace (slow, TensorFlow)
+# Use only with FACE_ENGINE=deepface. Install: pip install -r requirements-deepface.txt
+Flask==3.0.3
+flasgger==0.9.7.1
+deepface==0.0.93
+tf-keras==2.19.0
+Pillow==10.4.0
+python-dotenv==1.0.1
+gunicorn==22.0.0
+Werkzeug==3.0.3
+flask-cors
