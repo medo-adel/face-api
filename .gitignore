@@ -8,6 +8,9 @@ uploads/
 *.log
 .DS_Store
 models/*.onnx
+!models/face_detection_yunet_2023mar.onnx
+!models/face_recognition_sface_2021dec.onnx
+!models/antispoof_minifasnetv2.onnx
 .venv-fast/
 /ApiTestHub/
 /face-verify-api/

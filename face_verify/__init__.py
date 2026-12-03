@@ -14,7 +14,7 @@ _SWAGGER_TEMPLATE = {  # dict بيوصف الـ API كله
         "version": "1.0.0",  # إصدار الـ API
     },  # نهاية info
     "basePath": "/api/v1",  # المسار الأساسي لكل endpoints المقارنة (الـ health على الجذر خارجها)
-    "schemes": ["http"],  # البروتوكول — http للتطوير المحلي (https في الإنتاج خلف proxy)
+    "schemes": ["https", "http"],  # البروتوكول — https للإنتاج (مثل Vercel) و http للتطوير المحلي
 }  # نهاية القالب
 
 
