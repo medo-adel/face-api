@@ -1,0 +1,8 @@
+# Speech endpoints (free, local): faster-whisper STT + Piper TTS.
+# Install on top of requirements.txt:  pip install -r requirements-speech.txt
+# Whisper model weights download on first transcription (WHISPER_MODEL=small
+# by default, ~500MB); a Piper voice downloads via scripts/download_tts_voice.py.
+faster-whisper==1.2.1
+piper-tts==1.9.2
+# faster-whisper 1.2.1 breaks with av>=16 (metadata_errors removed) — pin it.
+av==14.2.0

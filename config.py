@@ -27,8 +27,22 @@ class Config:  # كلاس الإعدادات الرئيسي — Flask بيقرأ
     MAX_IMAGE_SIZE_BYTES = MAX_IMAGE_SIZE_MB * 1024 * 1024  # تحويل الميجا إلى بايت للمقارنة الفعلية
     # الصيغ المسموح بها فقط — نرفض أي ملف غير صورة حتى لو امتداده مزيف
     ALLOWED_EXTENSIONS = {"jpg", "jpeg", "png", "webp"}  # مجموعة الصيغ المقبولة
-    # حد Flask نفسه لحجم الطلب الكلي — صورتين × 5 ميجا + هامش = 12 ميجا
-    MAX_CONTENT_LENGTH = 12 * 1024 * 1024  # 12 ميجا بايت كحد أقصى للـ request كله
+    # حد Flask نفسه لحجم الطلب الكلي — لازم يكفي أكبر ملف صوت + صور في طلب واحد
+    MAX_CONTENT_LENGTH = int(os.environ.get("MAX_CONTENT_LENGTH_MB", "32")) * 1024 * 1024
+    # أقصى حجم لملف الصوت الواحد (تسجيل كلام) بالميجا
+    MAX_AUDIO_SIZE_MB = int(os.environ.get("MAX_AUDIO_SIZE_MB", "25"))
+    MAX_AUDIO_SIZE_BYTES = MAX_AUDIO_SIZE_MB * 1024 * 1024
+    # مفتاح API اختياري — لو اتحط، كل طلبات /api/v1 لازم تبعت X-API-Key بنفس القيمة
+    # فاضي (الافتراضي) يعني بدون مصادقة — مناسب للتطوير المحلي بس
+    API_KEY = os.environ.get("API_KEY", "")
+    # مسار قاعدة بيانات الأشخاص المسجلين (embeddings فقط، بدون صور)
+    FACE_DB_PATH = os.environ.get("FACE_DB_PATH", "")
+    # إعدادات التعرف على الكلام — small توازن كويس للعربي على CPU، و large-v3 أدق بس أتقل
+    WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "small")
+    WHISPER_DEVICE = os.environ.get("WHISPER_DEVICE", "cpu")
+    # إعدادات تحويل النص لكلام — piper (صوت عصبي محلي) أو espeak (احتياطي خفيف)
+    TTS_BACKEND = os.environ.get("TTS_BACKEND", "piper")
+    PIPER_VOICE = os.environ.get("PIPER_VOICE", "ar_JO-kareem-medium")
     # هل نفعّل وضع الـ Debug؟ — لازم يكون 0 في الإنتاج لأنه يعرض تفاصيل الأخطاء
     DEBUG = os.environ.get("FLASK_DEBUG", "0") == "1"  # قراءة FLASK_DEBUG وتحويلها لـ True/False
     # بورت التشغيل الافتراضي — 5000 هو بورت Flask التقليدي

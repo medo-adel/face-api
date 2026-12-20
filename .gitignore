@@ -14,3 +14,8 @@ models/*.onnx
 .venv-fast/
 /ApiTestHub/
 /face-verify-api/
+# Enrolled face embeddings (biometric data — never commit)
+data/
+# Downloaded speech models / voices
+models/piper/
+models/whisper/
