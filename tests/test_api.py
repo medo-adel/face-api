@@ -36,7 +36,7 @@ def test_home_page_returns_200_with_camera(client):  # client: الـ fixture
     response = client.get("/")  # ابعت GET /
     assert response.status_code == 200  # لازم 200 — الجذر مينفعش يبقى Not Found
     html = response.get_data(as_text=True)  # خد الـ HTML كنص
-    assert "Face Verify API" in html  # العنوان لازم يكون موجود
+    assert "Face + Speech" in html  # العنوان لازم يكون موجود
     assert "/api/v1/liveness" in html  # لازم الصفحة تنادي endpoint الـ liveness
     assert "/apidocs" in html  # ولازم فيها لينك للـ Swagger
 
