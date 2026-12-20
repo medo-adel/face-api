@@ -22,7 +22,16 @@ _lock = threading.Lock()
 
 
 def db_path() -> str:
-    return os.environ.get("FACE_DB_PATH", os.path.normpath(_DEFAULT_DB))
+    configured = os.environ.get("FACE_DB_PATH")
+    if configured:
+        return configured
+    if os.environ.get("VERCEL"):
+        # Vercel functions have a read-only filesystem except /tmp, and /tmp
+        # is ephemeral per instance: enrollments survive only while the
+        # instance stays warm.  For durable storage point FACE_DB_PATH at a
+        # persistent volume (Docker/VPS) or move the store to a hosted DB.
+        return "/tmp/faces.db"
+    return os.path.normpath(_DEFAULT_DB)
 
 
 def _connect(path: str | None = None) -> sqlite3.Connection:

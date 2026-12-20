@@ -201,3 +201,11 @@ def test_identity_check_refuses_spoof_before_matching(client):
     assert response.status_code == 403
     assert response.get_json()["reason"] == "spoof_detected"
     embedding_mock.assert_not_called()
+
+
+def test_db_path_uses_tmp_on_vercel(monkeypatch):
+    monkeypatch.delenv("FACE_DB_PATH", raising=False)
+    monkeypatch.setenv("VERCEL", "1")
+    assert store.db_path() == "/tmp/faces.db"
+    monkeypatch.setenv("FACE_DB_PATH", "/data/custom.db")
+    assert store.db_path() == "/data/custom.db"

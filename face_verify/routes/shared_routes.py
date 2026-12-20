@@ -3,6 +3,7 @@
 # Arabic text normalization, WER evaluation, and a combined identity check.
 # Everything runs locally with free/open models — no paid APIs.
 import base64
+import os
 
 from flask import Blueprint, Response, current_app, jsonify, request
 
@@ -96,6 +97,11 @@ def capabilities():
             "POST /api/v1/identity/check",
         ],
         "speech": speech_capabilities(),
+        "face_store": {
+            "backend": "sqlite-embeddings",
+            # On Vercel the DB lives in ephemeral /tmp (warm instance only).
+            "persistent": not bool(os.environ.get("VERCEL")),
+        },
     }), 200
 
 
@@ -194,7 +200,11 @@ def faces_persons():
     responses:
       200: {description: Enrolled persons}
     """
-    return jsonify({"persons": store.list_persons(path=_db_path())}), 200
+    try:
+        return jsonify({"persons": store.list_persons(path=_db_path())}), 200
+    except Exception as exc:
+        current_app.logger.exception("faces/persons failed")
+        return jsonify({"error": "Face store unavailable", "detail": str(exc)}), 503
 
 
 @shared_bp.route("/faces/persons/<person_id>", methods=["DELETE"])
@@ -208,7 +218,12 @@ def faces_delete_person(person_id):
       200: {description: Deleted}
       404: {description: Person not found}
     """
-    if store.delete_person(person_id, path=_db_path()):
+    try:
+        deleted = store.delete_person(person_id, path=_db_path())
+    except Exception as exc:
+        current_app.logger.exception("faces/delete failed")
+        return jsonify({"error": "Face store unavailable", "detail": str(exc)}), 503
+    if deleted:
         return jsonify({"person_id": person_id, "deleted": True}), 200
     return jsonify({"error": "person not found"}), 404
 

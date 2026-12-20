@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Face Verify API — Home</title>
+<title>Face + Speech AI API — Home</title>
 <style>
   :root { --bg:#0f172a; --card:#1e293b; --card2:#16213a; --text:#f1f5f9; --muted:#94a3b8; --accent:#6366f1; --green:#22c55e; --red:#ef4444; --border:#334155; }
   * { box-sizing:border-box; margin:0; padding:0; }
@@ -35,6 +35,8 @@
   td:first-child { font-family:ui-monospace,monospace; color:#a5b4fc; }
   .muted { color:var(--muted); font-size:13px; }
   input[type=file] { margin-top:12px; color:var(--muted); }
+  input[type=text], textarea { width:100%; margin-top:10px; background:#0f172a; color:var(--text); border:1px solid var(--border); border-radius:10px; padding:10px; font-size:15px; }
+  audio { width:100%; margin-top:12px; }
   .status { display:flex; gap:8px; align-items:center; font-size:14px; margin-top:8px; }
   .dot { width:10px; height:10px; border-radius:50%; background:#64748b; }
   .dot.ok { background:var(--green); } .dot.bad { background:var(--red); }
@@ -44,8 +46,8 @@
 <div class="wrap">
   <header>
     <div class="badge">● API is running</div>
-    <h1>Face Verify <span>API</span></h1>
-    <p class="sub">Fast face verification (YuNet + SFace) with full Anti-Spoofing — Passive + Active.</p>
+    <h1>Face + Speech <span>AI API</span></h1>
+    <p class="sub">Face verification, recognition &amp; liveness (YuNet + SFace + MiniFASNet) plus Arabic speech recognition, text-to-speech, normalization and WER — one shared API, all local/free models.</p>
     <div class="status" style="justify-content:center"><span class="dot" id="statusDot"></span><span id="statusText">Checking /health…</span></div>
   </header>
 
@@ -84,9 +86,55 @@
         <tr><td>POST /api/v1/verify</td><td>Compare 2 faces (fast)</td></tr>
         <tr><td>POST /api/v1/verify-secure</td><td>Liveness + verify, spoof → 403</td></tr>
         <tr><td>GET /api/v1/models</td><td>Current engine &amp; models</td></tr>
+        <tr><td>POST /api/v1/faces/detect</td><td>Detect faces + quality warnings</td></tr>
+        <tr><td>POST /api/v1/faces/enroll</td><td>Enroll a person (embeddings only)</td></tr>
+        <tr><td>GET /api/v1/faces/persons</td><td>List enrolled persons</td></tr>
+        <tr><td>POST /api/v1/faces/identify</td><td>Recognize a face (1:N)</td></tr>
+        <tr><td>POST /api/v1/speech/transcribe</td><td>Speech → text (Whisper)</td></tr>
+        <tr><td>POST /api/v1/speech/synthesize</td><td>Text → speech WAV (Piper)</td></tr>
+        <tr><td>POST /api/v1/text/normalize</td><td>Arabic text normalization</td></tr>
+        <tr><td>POST /api/v1/evaluation/wer</td><td>Word Error Rate (Arabic-safe)</td></tr>
+        <tr><td>POST /api/v1/identity/check</td><td>Liveness + recognition + voice</td></tr>
+        <tr><td>GET /api/v1/capabilities</td><td>Endpoints &amp; backend readiness</td></tr>
       </table>
       <p class="muted" style="margin-top:12px">Engine: <b>YuNet + SFace</b> (OpenCV) · Liveness: <b>MiniFASNetV2-SE</b> · Live threshold: <b>0.90</b> · Typical check: <b>~0.1s</b></p>
     </div>
+  </div>
+
+
+  <div class="grid">
+    <div class="card">
+      <h2>🧑 Enroll &amp; Identify</h2>
+      <p>Enroll a person from a photo (only the face embedding is stored), then identify faces against the enrolled list.</p>
+      <input type="text" id="personId" placeholder="person_id — e.g. ahmed">
+      <input type="file" id="faceFile" accept="image/*">
+      <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap">
+        <button class="btn" id="enrollBtn">Enroll</button>
+        <button class="btn ghost" id="identifyBtn">Identify</button>
+        <button class="btn ghost" id="personsBtn">List persons</button>
+      </div>
+      <pre id="faceJson" style="display:none"></pre>
+    </div>
+
+    <div class="card">
+      <h2>🎙️ Speech — Arabic TTS &amp; STT</h2>
+      <p>Text-to-speech (numbers are verbalized first) and speech-to-text. <span id="speechNote" class="muted"></span></p>
+      <textarea id="ttsText" rows="2">عندي ٥ دقائق، وهقابلك بكرة الساعة تسعة الصبح إن شاء الله</textarea>
+      <button class="btn" id="ttsBtn">Synthesize speech</button>
+      <audio id="ttsAudio" controls style="display:none"></audio>
+      <input type="file" id="audioFile" accept="audio/*">
+      <div><button class="btn" id="sttBtn">Transcribe audio</button></div>
+      <pre id="speechJson" style="display:none"></pre>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <h2>🔤 Arabic Normalization &amp; WER</h2>
+    <p>Tashkeel is removed correctly — <b>كَتَبَ</b> vs <b>كتب</b> scores 0 errors, not 3.</p>
+    <input type="text" id="werRef" value="كَتَبَ الطالبُ الدرسَ">
+    <input type="text" id="werHyp" value="كتب الطالب الدرس">
+    <button class="btn" id="werBtn">Compute WER</button>
+    <pre id="werJson" style="display:none"></pre>
   </div>
 
   <div class="card" style="margin-top:16px">
@@ -163,6 +211,54 @@ checkBtn.onclick = async () => {
   checkBtn.disabled = false; checkBtn.textContent = 'Check liveness'; againBtn.style.display = 'inline-block';
 };
 againBtn.onclick = () => { photoBlob = null; preview.style.display = 'none'; checkBtn.disabled = true; againBtn.style.display = 'none'; showVerdict('', ''); rawJson.style.display = 'none'; meterWrap.style.display = 'none'; timing.textContent = ''; upload.value = ''; };
+
+// --- Shared endpoints try-it ---
+const $ = id => document.getElementById(id);
+function showJson(el, obj) { el.style.display = 'block'; el.textContent = typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2); }
+async function postForm(url, fd, el) {
+  el.style.display = 'block'; el.textContent = 'Working…';
+  try { const r = await fetch(url, { method: 'POST', body: fd }); showJson(el, await r.json()); }
+  catch (e) { showJson(el, 'Could not reach the API.'); }
+}
+$('enrollBtn').onclick = () => {
+  const f = $('faceFile').files[0], pid = $('personId').value.trim();
+  if (!f || !pid) return showJson($('faceJson'), 'Enter a person_id and choose a photo first.');
+  const fd = new FormData(); fd.append('person_id', pid); fd.append('images', f);
+  postForm('/api/v1/faces/enroll', fd, $('faceJson'));
+};
+$('identifyBtn').onclick = () => {
+  const f = $('faceFile').files[0];
+  if (!f) return showJson($('faceJson'), 'Choose a photo first.');
+  const fd = new FormData(); fd.append('image', f);
+  postForm('/api/v1/faces/identify', fd, $('faceJson'));
+};
+$('personsBtn').onclick = async () => {
+  const r = await fetch('/api/v1/faces/persons'); showJson($('faceJson'), await r.json());
+};
+$('ttsBtn').onclick = async () => {
+  const el = $('speechJson'); el.style.display = 'block'; el.textContent = 'Synthesizing…';
+  try {
+    const r = await fetch('/api/v1/speech/synthesize', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: $('ttsText').value }) });
+    if (!r.ok) return showJson(el, await r.json());
+    $('ttsAudio').src = URL.createObjectURL(await r.blob()); $('ttsAudio').style.display = 'block'; $('ttsAudio').play();
+    el.style.display = 'none';
+  } catch (e) { showJson(el, 'Could not reach the API.'); }
+};
+$('sttBtn').onclick = () => {
+  const f = $('audioFile').files[0];
+  if (!f) return showJson($('speechJson'), 'Choose an audio file first.');
+  const fd = new FormData(); fd.append('audio', f); fd.append('language', 'ar');
+  postForm('/api/v1/speech/transcribe', fd, $('speechJson'));
+};
+$('werBtn').onclick = async () => {
+  const r = await fetch('/api/v1/evaluation/wer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reference: $('werRef').value, hypothesis: $('werHyp').value }) });
+  showJson($('werJson'), await r.json());
+};
+fetch('/api/v1/capabilities').then(r => r.json()).then(j => {
+  const stt = j.speech && j.speech.speech_recognition && j.speech.speech_recognition.installed;
+  const tts = j.speech && j.speech.text_to_speech && j.speech.text_to_speech.piper_voice_ready;
+  if (!stt || !tts) $('speechNote').textContent = 'Note: speech backends are not installed on this deployment (serverless size limits) — they run in the Docker/self-hosted deployment.';
+}).catch(() => {});
 </script>
 </body>
 </html>
