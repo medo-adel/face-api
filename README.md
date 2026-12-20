@@ -251,3 +251,48 @@ face-verify-api/
 ## الخطوة الجاية (اقتراح)
 
 الـ Anti-Spoofing خلص. الخطوة الجاية اللي تستاهل: **تكامل Ionic** — صفحة في الأبلكيشن بتاعك تفتح الكاميرا الحية، تعرض التحدي العشوائي، تلتقط الـ frames، وتبعتها لـ `/verify-secure` — عشان الصور تيجي من كاميرا حقيقية مش من ملف مرفوع، وده الشرط اللي بدونه الـ Anti-Spoofing كله مالوش لازمة.
+
+---
+
+## Shared AI Endpoints — وجه + صوت (جديد)
+
+نفس الخدمة بقت Shared API فيها كل الـ endpoints دي، وكلها **محلية ومجانية** (مفيش APIs مدفوعة):
+
+| Endpoint | Method | الوصف |
+| --- | --- | --- |
+| `/api/v1/capabilities` | GET | قائمة الـ endpoints وحالة محركات الصوت |
+| `/api/v1/faces/detect` | POST | كشف الوجوه + landmarks + تحذيرات جودة (blur/إضاءة/زاوية) |
+| `/api/v1/faces/enroll` | POST | تسجيل شخص بصورة أو أكثر (`person_id` + `images`) — بيتحفظ embedding بس، مش الصورة |
+| `/api/v1/faces/persons` | GET / DELETE | قائمة المسجلين / حذف شخص وبياناته |
+| `/api/v1/faces/identify` | POST | التعرف على وجه من قائمة المسجلين (1:N) — `recognized=false` يعني شخص غير معروف |
+| `/api/v1/speech/transcribe` | POST | تحويل صوت لنص بـ faster-whisper (VAD شغال، وبدون repetition loop) |
+| `/api/v1/speech/synthesize` | POST | تحويل نص لصوت WAV بـ Piper (أو espeak كاحتياطي) — الأرقام بتتحول لكلمات عربي قبل النطق |
+| `/api/v1/text/normalize` | POST | تطبيع نص عربي لغرض `wer` أو `tts` |
+| `/api/v1/evaluation/wer` | POST | حساب Word Error Rate بتطبيع عربي صحيح: `كَتَبَ` ضد `كتب` = صفر أخطاء، مش 3 |
+| `/api/v1/identity/check` | POST | فحص هوية مجمّع: Liveness الأول (الـ spoof يترفض 403 قبل المقارنة)، ثم التعرف، ثم جملة منطوقة اختيارية |
+
+### تشغيل الصوت
+
+```bash
+pip install -r requirements.txt -r requirements-speech.txt
+python scripts/download_tts_voice.py   # صوت Piper العربي ar_JO-kareem-medium (~63MB)
+python app.py
+# أول طلب transcribe هينزّل موديل Whisper (WHISPER_MODEL=small افتراضياً، ~500MB) مرة واحدة
+```
+
+أمثلة:
+
+```bash
+curl -F person_id=ahmed -F name=Ahmed -F images=@ahmed1.jpg -F images=@ahmed2.jpg localhost:5000/api/v1/faces/enroll
+curl -F image=@selfie.jpg localhost:5000/api/v1/faces/identify
+curl -F audio=@voice.wav -F language=ar localhost:5000/api/v1/speech/transcribe
+curl -H 'Content-Type: application/json' -d '{"text":"عندي ٥ دقائق"}' localhost:5000/api/v1/speech/synthesize -o out.wav
+curl -H 'Content-Type: application/json' -d '{"reference":"كَتَبَ","hypothesis":"كتب"}' localhost:5000/api/v1/evaluation/wer
+```
+
+### ملاحظات مهمة
+
+- **التراخيص:** YuNet (MIT) وSFace (Apache-2.0) وMiniFASNet (Apache-2.0) وWhisper/faster-whisper (MIT) تنفع تجارياً. كود Piper نفسه GPL-3.0، وكل صوت Piper له ترخيصه — صوت `ar_JO-kareem-medium` ترخيص بيانات تدريبه مش واضح رسمياً، فلو الاستخدام تجاري راجع الـ MODEL_CARD أو اختر صوتاً آخر (`PIPER_VOICE`) أو backend آخر قبل الإطلاق.
+- **الخصوصية:** الـ enroll بيحفظ embeddings في SQLite (`data/faces.db` افتراضياً) ومش بيحفظ الصور. دي بيانات بيومترية — احمِ ملف القاعدة، وفعّل `API_KEY` في الإنتاج (كل `/api/v1/*` هيطلب هيدر `X-API-Key`).
+- **جودة الصوت:** Whisper `small` توازن عملي للعربي على CPU، و`large-v3` أدق بس أتقل. صوت Piper العربي فصحى/أردني، مش مصري.
+- الاختبارات: `pytest -q` — 38 اختبار (القديمة + تطبيع عربي/WER + enroll/identify + routes الصوت والهوية بـ mocks).

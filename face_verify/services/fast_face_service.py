@@ -18,6 +18,9 @@ COSINE_THRESHOLD = 0.363  # القيمة المنشورة في توثيق OpenCV
 
 # قفل + متغيرات Singleton — الموديلين يتحملوا مرة واحدة في الذاكرة ويتشاركوا بين كل الطلبات
 _load_lock = threading.Lock()  # قفل التحميل — طلب واحد بس اللي يحمّل
+# YuNet's detector holds mutable input-size state, so detection/embedding
+# must be serialized when the API serves threaded requests.
+_inference_lock = threading.Lock()
 _detector = None  # الـ detector بعد تحميله (None قبل التحميل)
 _recognizer = None  # الـ recognizer بعد تحميله (None قبل التحميل)
 
@@ -85,3 +88,117 @@ def verify_faces_fast(img1_path: str, img2_path: str, threshold: float | None = 
         "detector_backend": "YuNet",  # اسم موديل الكشف
         "distance_metric": "cosine",  # مقياس المقارنة
     }  # نهاية الـ dict
+
+
+# --- Detection / quality / embedding helpers (shared AI endpoints) ---
+
+_LANDMARK_NAMES = ["right_eye", "left_eye", "nose", "mouth_right", "mouth_left"]
+
+
+def _read_image(img_path: str) -> np.ndarray:
+    img = cv2.imread(img_path)
+    if img is None:
+        raise ValueError("Could not read image file")
+    return img
+
+
+def detect_faces_in_image(img: np.ndarray) -> np.ndarray:
+    """Detect all faces in a BGR image. Returns an (n, 15) array (possibly empty)."""
+    load_models()
+    h, w = img.shape[:2]
+    with _inference_lock:
+        _detector.setInputSize((w, h))
+        _, faces = _detector.detect(img)
+    if faces is None:
+        return np.empty((0, 15), dtype=np.float32)
+    return faces
+
+
+def _face_quality(img: np.ndarray, face: np.ndarray) -> dict:
+    """Cheap quality signals a caller can act on before recognition/liveness."""
+    h, w = img.shape[:2]
+    x, y, fw, fh = (float(face[i]) for i in range(4))
+    x1, y1 = max(0, int(x)), max(0, int(y))
+    x2, y2 = min(w, int(x + fw)), min(h, int(y + fh))
+    crop = img[y1:y2, x1:x2]
+    warnings = []
+    if min(fw, fh) < 80:
+        warnings.append("face_too_small")
+    if fw * fh < 0.02 * w * h:
+        warnings.append("face_too_far")
+    blur_score = brightness = None
+    if crop.size:
+        gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+        blur_score = round(float(cv2.Laplacian(gray, cv2.CV_64F).var()), 2)
+        brightness = round(float(gray.mean()), 2)
+        if blur_score < 60:
+            warnings.append("image_blurry")
+        if brightness < 60:
+            warnings.append("image_too_dark")
+        elif brightness > 220:
+            warnings.append("image_too_bright")
+    # Pose proxy: nose offset from the eye midpoint, relative to face width.
+    eye_mid_x = (float(face[4]) + float(face[6])) / 2.0
+    nose_offset_x = round((float(face[8]) - eye_mid_x) / fw, 4) if fw else 0.0
+    if abs(nose_offset_x) > 0.18:
+        warnings.append("face_turned")
+    return {
+        "blur_score": blur_score,
+        "brightness": brightness,
+        "nose_offset_x": nose_offset_x,
+        "warnings": warnings,
+        "usable": not warnings,
+    }
+
+
+def describe_faces(img_path: str) -> dict:
+    """Detect faces and describe each one (bbox, landmarks, score, quality)."""
+    img = _read_image(img_path)
+    faces = detect_faces_in_image(img)
+    described = []
+    for face in sorted(faces, key=lambda f: f[2] * f[3], reverse=True):
+        landmarks = {
+            name: {"x": round(float(face[4 + 2 * i]), 2), "y": round(float(face[5 + 2 * i]), 2)}
+            for i, name in enumerate(_LANDMARK_NAMES)
+        }
+        described.append({
+            "bbox": {
+                "x": round(float(face[0]), 2), "y": round(float(face[1]), 2),
+                "width": round(float(face[2]), 2), "height": round(float(face[3]), 2),
+            },
+            "landmarks": landmarks,
+            "score": round(float(face[14]), 4),
+            "quality": _face_quality(img, face),
+        })
+    return {
+        "face_count": len(described),
+        "image": {"width": int(img.shape[1]), "height": int(img.shape[0])},
+        "faces": described,
+        "detector_backend": "YuNet",
+    }
+
+
+def embedding_for_image(img: np.ndarray, face: np.ndarray | None = None) -> np.ndarray:
+    """SFace embedding (128-d, L2-normalized) for the largest face in an image."""
+    load_models()
+    if face is None:
+        faces = detect_faces_in_image(img)
+        if len(faces) == 0:
+            raise ValueError("Face could not be detected")
+        face = max(faces, key=lambda f: f[2] * f[3])
+    with _inference_lock:
+        aligned = _recognizer.alignCrop(img, face)
+        embedding = np.asarray(_recognizer.feature(aligned), dtype=np.float32).flatten()
+    norm = float(np.linalg.norm(embedding))
+    return embedding / norm if norm else embedding
+
+
+def get_normalized_embedding(img_path: str) -> np.ndarray:
+    return embedding_for_image(_read_image(img_path))
+
+
+def cosine_similarity(a: np.ndarray, b: np.ndarray) -> float:
+    a = np.asarray(a, dtype=np.float32).flatten()
+    b = np.asarray(b, dtype=np.float32).flatten()
+    denom = float(np.linalg.norm(a) * np.linalg.norm(b))
+    return float(np.dot(a, b) / denom) if denom else 0.0

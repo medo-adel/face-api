@@ -55,3 +55,24 @@ def remove_temp_file(path: str) -> None:  # path: مسار الملف المرا
             os.remove(path)  # احذف الملف من القرص
     except OSError:  # لو حصل خطأ نظام (مثلاً صلاحيات)
         pass  # تجاهله — ملف مؤقت واحد مش هيضر، والأهم أن الطلب نفسه لا يفشل
+
+
+# --- Audio uploads (speech endpoints) ---
+
+AUDIO_EXTENSIONS = {"wav", "mp3", "m4a", "ogg", "opus", "flac", "webm", "mp4"}
+
+
+def validate_audio_file(file: FileStorage, max_bytes: int) -> str | None:
+    """Validate an uploaded audio file by extension and size (decoder checks content)."""
+    if file is None or file.filename == "":
+        return "No file uploaded"
+    if not allowed_file(file.filename, AUDIO_EXTENSIONS):
+        return f"Unsupported audio type. Allowed: {', '.join(sorted(AUDIO_EXTENSIONS))}"
+    file.seek(0, os.SEEK_END)
+    size = file.tell()
+    file.seek(0)
+    if size == 0:
+        return "Empty file"
+    if size > max_bytes:
+        return f"File too large. Max {max_bytes // (1024 * 1024)}MB"
+    return None

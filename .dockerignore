@@ -1,0 +1,11 @@
+.git
+.venv
+.venv-fast
+__pycache__
+.pytest_cache
+.env
+data/
+models/piper/
+models/whisper/
+uploads/
+*.log
