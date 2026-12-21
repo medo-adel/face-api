@@ -41,7 +41,15 @@ class Config:  # كلاس الإعدادات الرئيسي — Flask بيقرأ
     WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "small")
     WHISPER_DEVICE = os.environ.get("WHISPER_DEVICE", "cpu")
     # إعدادات تحويل النص لكلام — piper (صوت عصبي محلي) أو espeak (احتياطي خفيف)
-    TTS_BACKEND = os.environ.get("TTS_BACKEND", "piper")
+    # STT: auto = Groq-hosted Whisper when GROQ_API_KEY is set, else local.
+    STT_BACKEND = os.environ.get("STT_BACKEND", "auto")
+    GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
+    GROQ_WHISPER_MODEL = os.environ.get("GROQ_WHISPER_MODEL", "whisper-large-v3")
+    # TTS: edge on Vercel (Piper cannot run serverless), piper elsewhere.
+    TTS_BACKEND = os.environ.get(
+        "TTS_BACKEND", "edge" if os.environ.get("VERCEL") else "piper"
+    )
+    EDGE_TTS_VOICE = os.environ.get("EDGE_TTS_VOICE", "ar-EG-SalmaNeural")
     PIPER_VOICE = os.environ.get("PIPER_VOICE", "ar_JO-kareem-medium")
     # هل نفعّل وضع الـ Debug؟ — لازم يكون 0 في الإنتاج لأنه يعرض تفاصيل الأخطاء
     DEBUG = os.environ.get("FLASK_DEBUG", "0") == "1"  # قراءة FLASK_DEBUG وتحويلها لـ True/False

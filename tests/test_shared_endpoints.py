@@ -209,3 +209,102 @@ def test_db_path_uses_tmp_on_vercel(monkeypatch):
     assert store.db_path() == "/tmp/faces.db"
     monkeypatch.setenv("FACE_DB_PATH", "/data/custom.db")
     assert store.db_path() == "/data/custom.db"
+
+
+# --- Groq STT / Edge TTS backends ---
+
+def test_groq_transcribe_parses_response(tmp_path, monkeypatch):
+    import io as _io
+    import json as _json
+    from face_verify.services import speech_service
+
+    audio = tmp_path / "voice.wav"
+    audio.write_bytes(b"RIFFfake")
+    captured = {}
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return _json.dumps({
+                "text": "عندي خمسة دقائق",
+                "language": "arabic",
+                "duration": 2.5,
+                "segments": [{"start": 0.0, "end": 2.5, "text": " عندي خمسة دقائق"}],
+                "words": [{"word": "عندي", "start": 0.0, "end": 0.5}],
+            }).encode()
+
+    def fake_urlopen(request, timeout=None):
+        captured["url"] = request.full_url
+        captured["auth"] = request.headers.get("Authorization")
+        captured["body"] = request.data
+        return FakeResponse()
+
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.delenv("STT_BACKEND", raising=False)
+    monkeypatch.setattr(speech_service.urllib.request, "urlopen", fake_urlopen)
+    result = speech_service.transcribe_audio(
+        str(audio), language="ar", word_timestamps=True
+    )
+    assert result["engine"] == "groq"
+    assert result["model"] == "whisper-large-v3"
+    assert result["text"] == "عندي خمسة دقائق"
+    assert result["segments"][0]["text"] == "عندي خمسة دقائق"
+    assert result["words"][0]["word"] == "عندي"
+    assert captured["auth"] == "Bearer test-key"
+    assert b"whisper-large-v3" in captured["body"]
+
+
+def test_groq_without_key_is_unavailable(tmp_path, monkeypatch):
+    from face_verify.services import speech_service
+
+    audio = tmp_path / "voice.wav"
+    audio.write_bytes(b"RIFFfake")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setenv("STT_BACKEND", "groq")
+    with pytest.raises(speech_service.SpeechUnavailable):
+        speech_service.transcribe_audio(str(audio))
+
+
+def test_edge_tts_backend(monkeypatch):
+    import sys
+    import types
+    from face_verify.services import speech_service
+
+    fake = types.ModuleType("edge_tts")
+
+    class FakeCommunicate:
+        def __init__(self, text, voice, rate="+0%"):
+            self.text, self.voice, self.rate = text, voice, rate
+
+        async def stream(self):
+            yield {"type": "audio", "data": b"ID3fake-mp3"}
+            yield {"type": "WordBoundary", "offset": 0}
+
+    fake.Communicate = FakeCommunicate
+    monkeypatch.setitem(sys.modules, "edge_tts", fake)
+    audio, meta = speech_service.synthesize_speech(
+        "عندي ٥ دقائق", backend="edge"
+    )
+    assert audio == b"ID3fake-mp3"
+    assert meta["backend"] == "edge"
+    assert meta["format"] == "mp3"
+    assert meta["voice"] == "ar-EG-SalmaNeural"
+    assert "خمسة" in meta["spoken_text"]
+
+
+def test_capabilities_report_groq_and_edge(monkeypatch):
+    from face_verify.services import speech_service
+
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.delenv("STT_BACKEND", raising=False)
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.delenv("TTS_BACKEND", raising=False)
+    caps = speech_service.speech_capabilities()
+    assert caps["speech_recognition"]["backend"] == "groq"
+    assert caps["speech_recognition"]["installed"] is True
+    assert caps["text_to_speech"]["backend"] == "edge"
