@@ -18,8 +18,14 @@
 #     offline for Arabic/English with zero downloads.
 # Arabic text is normalized to its spoken form first (numbers -> words)
 # unless the caller disables it.
+import asyncio
 import io
+import json
+import mimetypes
 import os
+import urllib.error
+import urllib.request
+import uuid
 import shutil
 import subprocess
 import threading
@@ -74,8 +80,92 @@ def _load_whisper():
     return _whisper_model, model_name
 
 
+def _stt_backend() -> str:
+    chosen = os.environ.get("STT_BACKEND", "auto").lower()
+    if chosen == "auto":
+        return "groq" if os.environ.get("GROQ_API_KEY") else "local"
+    return chosen
+
+
+def _transcribe_groq(audio_path: str, *, language: str | None,
+                     word_timestamps: bool) -> dict:
+    """Groq-hosted Whisper (free tier, no card). Audio leaves the server."""
+    api_key = os.environ.get("GROQ_API_KEY")
+    if not api_key:
+        raise SpeechUnavailable(
+            "GROQ_API_KEY is not set. Create a free key at console.groq.com "
+            "and set it in the environment (on Vercel: Project Settings > "
+            "Environment Variables), or use STT_BACKEND=local."
+        )
+    model_name = os.environ.get("GROQ_WHISPER_MODEL", "whisper-large-v3")
+    boundary = uuid.uuid4().hex
+    fields = [("model", model_name), ("response_format", "verbose_json"),
+              ("timestamp_granularities[]", "segment")]
+    if word_timestamps:
+        fields.append(("timestamp_granularities[]", "word"))
+    if language:
+        fields.append(("language", language))
+    body = io.BytesIO()
+    for name, value in fields:
+        body.write(f"--{boundary}\r\nContent-Disposition: form-data; "
+                   f'name="{name}"\r\n\r\n{value}\r\n'.encode())
+    filename = os.path.basename(audio_path) or "audio.wav"
+    content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    with open(audio_path, "rb") as fh:
+        audio_bytes = fh.read()
+    body.write(f"--{boundary}\r\nContent-Disposition: form-data; "
+               f'name="file"; filename="{filename}"\r\n'
+               f"Content-Type: {content_type}\r\n\r\n".encode())
+    body.write(audio_bytes)
+    body.write(f"\r\n--{boundary}--\r\n".encode())
+    request = urllib.request.Request(
+        "https://api.groq.com/openai/v1/audio/transcriptions",
+        data=body.getvalue(), method="POST",
+        headers={"Authorization": f"Bearer {api_key}",
+                 "Content-Type": f"multipart/form-data; boundary={boundary}"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            payload = json.loads(response.read().decode())
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode(errors="replace")[:300]
+        raise SpeechUnavailable(f"Groq transcription failed ({exc.code}): {detail}") from exc
+    except urllib.error.URLError as exc:
+        raise SpeechUnavailable(f"Groq transcription unreachable: {exc.reason}") from exc
+    segments = []
+    for segment in payload.get("segments") or []:
+        segments.append({
+            "start": round(float(segment.get("start", 0)), 3),
+            "end": round(float(segment.get("end", 0)), 3),
+            "text": (segment.get("text") or "").strip(),
+        })
+    result = {
+        "text": (payload.get("text") or "").strip(),
+        "language": payload.get("language") or language,
+        "language_probability": None,
+        "duration_seconds": round(float(payload.get("duration") or 0), 3),
+        "segments": segments,
+        "model": model_name,
+        "engine": "groq",
+    }
+    if word_timestamps and payload.get("words"):
+        result["words"] = [
+            {"word": (w.get("word") or "").strip(),
+             "start": round(float(w.get("start", 0)), 3),
+             "end": round(float(w.get("end", 0)), 3)}
+            for w in payload["words"]
+        ]
+    return result
+
+
 def transcribe_audio(audio_path: str, *, language: str | None = None,
                      word_timestamps: bool = False, beam_size: int = 5) -> dict:
+    backend = _stt_backend()
+    if backend == "groq":
+        return _transcribe_groq(audio_path, language=language,
+                                word_timestamps=word_timestamps)
+    if backend != "local":
+        raise ValueError("STT_BACKEND must be one of: auto, groq, local")
     model, model_name = _load_whisper()
     segments_iter, info = model.transcribe(
         audio_path,
@@ -180,6 +270,43 @@ def _synthesize_espeak(text: str, language: str, speed: float) -> bytes:
     return result.stdout
 
 
+def _synthesize_edge(text: str, voice: str | None, speed: float) -> bytes:
+    """Microsoft Edge neural voices via edge-tts. Free, no key, but an
+    unofficial endpoint: it can change or stop without notice."""
+    try:
+        import edge_tts
+    except ImportError as exc:
+        raise SpeechUnavailable(
+            "edge-tts is not installed. Run: pip install edge-tts"
+        ) from exc
+    chosen_voice = voice or os.environ.get("EDGE_TTS_VOICE", "ar-EG-SalmaNeural")
+    rate = f"{int(round((speed - 1.0) * 100)):+d}%"
+
+    async def _collect() -> bytes:
+        chunks = []
+        communicate = edge_tts.Communicate(text, chosen_voice, rate=rate)
+        async for chunk in communicate.stream():
+            if chunk.get("type") == "audio" and chunk.get("data"):
+                chunks.append(chunk["data"])
+        return b"".join(chunks)
+
+    try:
+        audio = asyncio.run(_collect())
+    except Exception as exc:
+        raise SpeechUnavailable(f"Edge TTS failed: {exc}") from exc
+    if not audio:
+        raise SpeechUnavailable("Edge TTS returned no audio")
+    return audio
+
+
+def _default_tts_backend() -> str:
+    configured = os.environ.get("TTS_BACKEND")
+    if configured:
+        return configured.lower()
+    # Serverless (Vercel) cannot carry Piper; Edge TTS is a network call.
+    return "edge" if os.environ.get("VERCEL") else "piper"
+
+
 def synthesize_speech(text: str, *, language: str = "ar", voice: str | None = None,
                       backend: str | None = None, speed: float = 1.0,
                       normalize: bool = True) -> tuple[bytes, dict]:
@@ -195,19 +322,26 @@ def synthesize_speech(text: str, *, language: str = "ar", voice: str | None = No
     spoken_text = (
         normalize_arabic(text, "tts", remove_tashkeel=False) if normalize else text
     )
-    chosen = (backend or os.environ.get("TTS_BACKEND", "piper")).lower()
+    chosen = (backend or _default_tts_backend()).lower()
+    audio_format = "wav"
+    chosen_voice = voice
     if chosen == "piper":
         audio = _synthesize_piper(spoken_text, voice, speed)
+        chosen_voice = voice or os.environ.get("PIPER_VOICE", "ar_JO-kareem-medium")
     elif chosen == "espeak":
         audio = _synthesize_espeak(spoken_text, language, speed)
+    elif chosen == "edge":
+        audio = _synthesize_edge(spoken_text, voice, speed)
+        audio_format = "mp3"
+        chosen_voice = voice or os.environ.get("EDGE_TTS_VOICE", "ar-EG-SalmaNeural")
     else:
-        raise ValueError("backend must be one of: piper, espeak")
+        raise ValueError("backend must be one of: piper, espeak, edge")
     return audio, {
         "backend": chosen,
-        "voice": voice or os.environ.get("PIPER_VOICE", "ar_JO-kareem-medium"),
+        "voice": chosen_voice,
         "language": language,
         "spoken_text": spoken_text,
-        "format": "wav",
+        "format": audio_format,
     }
 
 
@@ -216,15 +350,26 @@ def speech_capabilities() -> dict:
     import importlib.util
 
     piper_path = _piper_voice_path(None)
+    stt_backend = _stt_backend()
     return {
         "speech_recognition": {
-            "engine": "faster-whisper",
-            "installed": importlib.util.find_spec("faster_whisper") is not None,
-            "model": os.environ.get("WHISPER_MODEL", "small"),
+            "backend": stt_backend,
+            "engine": "groq" if stt_backend == "groq" else "faster-whisper",
+            "installed": (
+                bool(os.environ.get("GROQ_API_KEY")) if stt_backend == "groq"
+                else importlib.util.find_spec("faster_whisper") is not None
+            ),
+            "model": (
+                os.environ.get("GROQ_WHISPER_MODEL", "whisper-large-v3")
+                if stt_backend == "groq"
+                else os.environ.get("WHISPER_MODEL", "small")
+            ),
             "device": os.environ.get("WHISPER_DEVICE", "cpu"),
         },
         "text_to_speech": {
-            "backend": os.environ.get("TTS_BACKEND", "piper"),
+            "backend": _default_tts_backend(),
+            "edge_installed": importlib.util.find_spec("edge_tts") is not None,
+            "edge_voice": os.environ.get("EDGE_TTS_VOICE", "ar-EG-SalmaNeural"),
             "piper_installed": importlib.util.find_spec("piper") is not None,
             "piper_voice_path": piper_path,
             "piper_voice_ready": os.path.exists(piper_path),

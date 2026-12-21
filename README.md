@@ -265,13 +265,25 @@ face-verify-api/
 | `/api/v1/faces/enroll` | POST | تسجيل شخص بصورة أو أكثر (`person_id` + `images`) — بيتحفظ embedding بس، مش الصورة |
 | `/api/v1/faces/persons` | GET / DELETE | قائمة المسجلين / حذف شخص وبياناته |
 | `/api/v1/faces/identify` | POST | التعرف على وجه من قائمة المسجلين (1:N) — `recognized=false` يعني شخص غير معروف |
-| `/api/v1/speech/transcribe` | POST | تحويل صوت لنص بـ faster-whisper (VAD شغال، وبدون repetition loop) |
-| `/api/v1/speech/synthesize` | POST | تحويل نص لصوت WAV بـ Piper (أو espeak كاحتياطي) — الأرقام بتتحول لكلمات عربي قبل النطق |
+| `/api/v1/speech/transcribe` | POST | تحويل صوت لنص: Groq Whisper Large v3 لو `GROQ_API_KEY` موجود، أو faster-whisper محلياً (VAD شغال، وبدون repetition loop) |
+| `/api/v1/speech/synthesize` | POST | تحويل نص لصوت: Edge TTS بصوت مصري على Vercel، أو Piper WAV محلياً (espeak كاحتياطي) — الأرقام بتتحول لكلمات عربي قبل النطق |
 | `/api/v1/text/normalize` | POST | تطبيع نص عربي لغرض `wer` أو `tts` |
 | `/api/v1/evaluation/wer` | POST | حساب Word Error Rate بتطبيع عربي صحيح: `كَتَبَ` ضد `كتب` = صفر أخطاء، مش 3 |
 | `/api/v1/identity/check` | POST | فحص هوية مجمّع: Liveness الأول (الـ spoof يترفض 403 قبل المقارنة)، ثم التعرف، ثم جملة منطوقة اختيارية |
 
 ### تشغيل الصوت
+
+**على Vercel (من غير كارت):** الصوت بيشتغل بطلبات شبكة خفيفة بدل الموديلات
+المحلية — الـ transcribe عن طريق Groq (Whisper Large v3، مجاني من غير كارت
+من console.groq.com) والـ synthesize عن طريق Edge TTS بصوت مصري
+(`ar-EG-SalmaNeural`). المطلوب بس: إضافة `GROQ_API_KEY` في
+Vercel → Project Settings → Environment Variables ثم إعادة النشر.
+حدود Groq المجانية وقت الكتابة: ~8 ساعات صوت/يوم و20 طلب/دقيقة و25MB للملف.
+Edge TTS خدمة غير رسمية ممكن تتغير أو تقف من غير إشعار، والصوت في الحالتين
+بيتبعت لخدمة خارجية — للتشغيل المحلي الكامل استخدم Docker مع
+`STT_BACKEND=local` و`TTS_BACKEND=piper`.
+
+**محلياً / Docker:**
 
 ```bash
 pip install -r requirements.txt -r requirements-speech.txt

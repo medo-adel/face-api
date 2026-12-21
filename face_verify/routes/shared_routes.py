@@ -328,7 +328,7 @@ def speech_synthesize():
             text: {type: string, example: "عندي ٥ دقائق"}
             language: {type: string, example: ar}
             voice: {type: string}
-            backend: {type: string, enum: [piper, espeak]}
+            backend: {type: string, enum: [piper, espeak, edge]}
             speed: {type: number, example: 1.0}
             response_format: {type: string, enum: [wav, json]}
     responses:
