@@ -122,6 +122,8 @@ def _transcribe_groq(audio_path: str, *, language: str | None,
         "https://api.groq.com/openai/v1/audio/transcriptions",
         data=body.getvalue(), method="POST",
         headers={"Authorization": f"Bearer {api_key}",
+                 # Groq's edge rejects the default Python-urllib agent (403/1010).
+                 "User-Agent": "face-api/2.0 (+https://github.com/medo-adel/face-api)",
                  "Content-Type": f"multipart/form-data; boundary={boundary}"},
     )
     try:
