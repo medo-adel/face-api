@@ -328,7 +328,7 @@ def speech_synthesize():
             text: {type: string, example: "عندي ٥ دقائق"}
             language: {type: string, example: ar}
             voice: {type: string}
-            backend: {type: string, enum: [piper, espeak, edge]}
+            backend: {type: string, enum: [piper, espeak]}
             speed: {type: number, example: 1.0}
             response_format: {type: string, enum: [wav, json]}
     responses:
@@ -360,8 +360,11 @@ def speech_synthesize():
     ).lower()
     if response_format == "json":
         return jsonify({**meta, "audio_base64": base64.b64encode(audio).decode()}), 200
-    response = Response(audio, mimetype="audio/wav")
-    response.headers["Content-Disposition"] = 'attachment; filename="speech.wav"'
+    audio_format = meta.get("format", "wav")
+    response = Response(audio, mimetype=f"audio/{audio_format}")
+    response.headers["Content-Disposition"] = (
+        f'attachment; filename="speech.{audio_format}"'
+    )
     response.headers["X-TTS-Backend"] = meta["backend"]
     return response
 
