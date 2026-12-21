@@ -28,6 +28,7 @@ COPY --chown=user . $HOME/app
 # --build-arg PRELOAD_SPEECH_MODELS=0 to skip (models then download lazily).
 ARG PRELOAD_SPEECH_MODELS=1
 USER user
+RUN python scripts/download_models.py && python scripts/download_liveness_model.py
 RUN if [ "$PRELOAD_SPEECH_MODELS" = "1" ]; then \
         python scripts/download_tts_voice.py && \
         python -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu', compute_type='int8', download_root='models/whisper')"; \
